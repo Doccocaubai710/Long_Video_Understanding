@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+checkpoints/
+results/
+weights/
+third_party/
+data/*/
+!data/questions/
+*.metrics.jsonl
+local/
+scripts/paths.local.sh
+logs/.state/
