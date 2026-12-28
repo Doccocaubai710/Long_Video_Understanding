@@ -5,9 +5,8 @@ cuboids and one native token is kept per cuboid. A learned scorer, minus a learn
 token; the forward pass takes the hard arg-max and the backward pass uses a straight-through softmax.
 
 Stage 2, MAP (Manifold-Anchored Perceiver): each kept token (anchor) reads its 3D neighbourhood, kept and
-dropped tokens alike, through biased cross-attention, and adds a scaled correction:
-    z_k = u_k + s(r) * Delta_k,   s(r) = (1 - r) * alpha   (alpha: one learned scalar, ~1.00 after training).
-At inference the correction can be damped further with `res_scale` (0.25 for r >= 25% in the paper).
+dropped tokens alike, through biased cross-attention, and adds a correction scaled by the dropped fraction:
+    z_k = u_k + (1 - r) * Delta_k      (r: retention ratio).
 
 Parameter names follow the released checkpoints, so `load_policy` loads them unchanged.
 """
@@ -195,7 +194,6 @@ class AnchoredResampler(nn.Module):
         # the released checkpoints all use the setting implemented here.
         self.dim, self.d_model, self.num_layers, self.num_heads, self.window = dim, d_model, num_layers, num_heads, window
         self.gamma, self.deform_ratio, self.geo_ref = gamma, deform_ratio, geo_ref
-        self.gate_scale = nn.Parameter(torch.ones(1))        # alpha in s(r) = (1 - r) * alpha
         mid = int(dim * deform_ratio)                        # 3D adapter: offset o_k, widths sigma_k and a query update
         self.ad_norm = nn.LayerNorm(dim)
         self.ad_down = nn.Linear(dim, mid)
@@ -303,7 +301,7 @@ class AnchoredResampler(nn.Module):
         q = outs[0] if len(outs) == 1 else torch.cat(outs, 0)
         delta = self.out(self.ln_out(q))[t_of, pos]
         r = 0.0 if retention is None else float(retention)
-        delta = delta * ((1.0 - r) * self.gate_scale)       # s(r) = (1 - r) * alpha
+        delta = delta * (1.0 - r)                           # (1 - r) * Delta
         Z = anchors + delta
         layout = {"t_of": t_of, "pos": pos, "Qmax": Qmax, "q_valid": q_valid, "anchors": anchors}
         return Z, layout
@@ -343,7 +341,6 @@ class HDSPolicy(nn.Module):
         self.dim, self.mid_ratio, self.lambda_init, self.geo_ref = dim, mid_ratio, lambda_init, geo_ref
         self.slider = CuboidSlider(dim, mid_ratio, lambda_init, geo_ref)
         self.stage2 = AnchoredResampler(**stage2) if stage2 else None
-        self.res_scale = 1.0     # inference-time damping of the Stage-2 correction (0 = Stage 1 only)
 
     def config(self):
         return {"hds": True, "dim": self.dim, "mid_ratio": self.mid_ratio, "lambda_init": self.lambda_init,
@@ -356,9 +353,6 @@ class HDSPolicy(nn.Module):
         kept, anchors, stats = self.slider(X, H, W, retention, tau)
         if self.stage2 is not None and use_stage2:
             Z, layout = self.stage2(X, kept, H, W, anchors=anchors, retention=retention)
-            rs = self.res_scale
-            if rs != 1.0:
-                Z = anchors + rs * (Z - anchors)
             stats["raer"] = float((Z - anchors).norm(dim=-1).mean() / anchors.norm(dim=-1).mean())
         else:
             Z, layout = anchors, unit_layout(kept, anchors, T, N)
@@ -367,17 +361,17 @@ class HDSPolicy(nn.Module):
 
 
 def load_policy(path, device):
-    """Load a checkpoint. `path#rscale=S` sets the inference damping of Stage 2 (S = 0: Stage 1 only)."""
-    path, _, opt = path.partition("#")
+    """Load a checkpoint."""
     ckpt = torch.load(path, map_location=device)
     cfg = dict(ckpt["config"])
     cfg.pop("hds", None)
     m = HDSPolicy(**cfg).to(device).float()
-    m.load_state_dict(ckpt["state_dict"])
-    if opt:
-        key, _, val = opt.partition("=")
-        assert key == "rscale", f"unknown option {opt!r}"
-        m.res_scale = float(val)
+    sd = ckpt["state_dict"]
+    # older checkpoints carry a learned scalar (~1.00) on Delta: fold it into the output layer, same function
+    for k in [k for k in sd if k.endswith("gate_scale")]:
+        a, p = sd.pop(k), k[: -len("gate_scale")]
+        sd[p + "out.weight"], sd[p + "out.bias"] = sd[p + "out.weight"] * a, sd[p + "out.bias"] * a
+    m.load_state_dict(sd)
     return m, ckpt
 
 

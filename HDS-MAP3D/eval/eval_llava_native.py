@@ -5,7 +5,7 @@ and output format are those of eval/eval_llava.py, so the result files are direc
 
   --method dense    original LLaVA-NeXT
   --method holitom  official HoliTom (HOLITOM_ROOT/holitom/llava_arch.py, w/o M as in the Qwen table;
-                    RETAIN_RATIO=--rets, T=0.80); LLaVA-NeXT bundled with HoliTom (HOLITOM_ROOT/LLaVA-NeXT) on PYTHONPATH
+                    RETAIN_RATIO=--rets, T=0.65 up to 10% and 0.80 above); LLaVA-NeXT bundled with HoliTom (HOLITOM_ROOT/LLaVA-NeXT) on PYTHONPATH
   --method vidcom2  official VidCom2 (VIDCOM2_ROOT/token_compressor, R_RATIO=--rets)
   --method fastvid  FastVID fork of LLaVA-NeXT on PYTHONPATH (FASTVID_ROOT/fastvid_llavavideo/LLaVA-NeXT or
                     FASTVID_ROOT/fastvid_llavaonevision/LLaVA-NeXT), default eval.sh parameters
@@ -85,6 +85,8 @@ def set_ret(model, method, r):
     """The ratio is read at every call: HoliTom / VidCom2 through env variables, FastVID through a Qwen2Model attribute."""
     if method == "holitom":
         os.environ["RETAIN_RATIO"] = str(r)
+        # authors' scripts: T=0.65 at 10%, T=0.80 above; 5% / 2% follow the 10% setting (same rule as the Qwen port)
+        os.environ["T"] = "0.65" if r <= 0.10 + 1e-9 else "0.80"
     elif method == "vidcom2":
         os.environ["R_RATIO"] = str(r)
     elif method == "fastvid":

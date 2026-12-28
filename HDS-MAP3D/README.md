@@ -3,7 +3,7 @@
 Code for the paper (anonymous submission). HDS-MAP3D compresses the visual tokens of a frozen video LLM before the
 language model. **Stage 1** splits the video into spatio-temporal cuboids and selects one anchor token per cuboid with a
 learned scorer (straight-through estimator). **Stage 2** refines each anchor with a few layers of 3D-local
-cross-attention over the tokens around it: `z = u + s(r) * Delta`. A single checkpoint serves every retention ratio.
+cross-attention over the tokens around it: `z = u + (1 - r) * Delta` (r: retention ratio). A single checkpoint serves every retention ratio.
 
 ```
 hdsmap3d/        model (Stage 1, Stage 2), training, LLaVA backend, rule-based selection (Supplementary D)
@@ -61,8 +61,11 @@ bash scripts/train.sh qwen  [seed]    # checkpoints/qwen25vl_s<seed>.pt
 bash scripts/train.sh video [seed]    # checkpoints/llava_video_s<seed>.pt
 bash scripts/train.sh ov    [seed]    # checkpoints/llava_ov_s<seed>.pt
 ```
-Loss: visually weighted caption cross-entropy + 3.5 KL to the uncompressed model
-(see `hdsmap3d/train.py`). The paper reports the mean over seeds 0, 1, 2; `bash scripts/run_seeds.sh <qwen|video|ov>`
+Loss: caption cross-entropy + 3.5 KL to the uncompressed model (see `hdsmap3d/train.py`).
+
+Hyperparameters: `--num_steps 4000 --s2_start 2000 --lr 1e-4 --warmup 100 --accum 2 --window 3 --s1_lr_after 0.1`,
+`--w_ce 1 --w_kd 3.5`, `--retention_set 0.02,0.05,0.10,0.25,0.40`, `--max_caption_tokens 384`; model defaults
+`d_model 1024`, 2 layers, `gamma 1.0`, `lambda_init 0.5`. The paper reports the mean over seeds 0, 1, 2; `bash scripts/run_seeds.sh <qwen|video|ov>`
 trains and evaluates them on one GPU and prints mean +- std.
 
 ## Evaluation
@@ -81,8 +84,7 @@ Everything in the paper (3 backbones x LVBench, Video-MME, MLVU; HDS-MAP3D with 
 two GPUs with `bash scripts/run_paper.sh`. It is resumable and writes `logs/progress.log` (one line per job),
 `logs/gpu0.log`, `logs/gpu1.log` (full output) and `logs/results.md` (tables, updated after every evaluation).
 Machine-specific paths and Python environments go in `scripts/paths.local.sh` (see `scripts/common.sh`).
-At inference the Stage-2 correction is damped to `0.25 (1 - r)` at 25% and 40% (`ckpt:PATH#rscale=0.25@R`), as in the
-paper; `ckpts1:PATH@R` switches Stage 2 off. Every variant writes one JSON line per question and resumes when restarted.
+`ckpts1:PATH@R` switches Stage 2 off. Every variant writes one JSON line per question and resumes when restarted.
 Accuracy: the predicted option (letter, or option text) must equal the answer (`eval/compute_accuracy.py`).
 
 ## Baselines

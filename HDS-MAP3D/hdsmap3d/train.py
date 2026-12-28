@@ -1,9 +1,8 @@
 """Train HDS-MAP3D (one checkpoint for every retention ratio) with a frozen video LLM.
 
 Loss (Eq. loss of the paper):
-    L = L_vCE + w_kd * KL(dense || compressed)   [+ w_dpp * DPP_hinge, optional, off by default]
-  L_vCE     : caption cross-entropy, each token weighted by clamp(log p(c|video) - log p(c|no video), vis_lo, vis_hi)
-              under the dense model, so that only tokens the video helps to predict are learned (--vis_ce 1).
+    L = L_CE + w_kd * KL(dense || compressed)   [+ w_dpp * DPP_hinge, optional, off by default]
+  L_CE      : caption cross-entropy.
   KL        : next-token distribution of the frozen LLM with all visual tokens vs. with the compressed tokens.
   DPP_hinge : the output tokens of a unit must not be less diverse than its Stage-1 anchors (--w_dpp; 0 = off, as in the paper).
 Stage 1 is trained alone for the first --s2_start steps; Stage 2 is then switched on and Stage 1 continues with
@@ -115,17 +114,6 @@ def caption_logits(model, ctx, kept_idx, kept_embeds, cap_ids, cap_embeds):
     return model.lm_head(hs[0, P - 1: P - 1 + L]).float()
 
 
-def text_only_logp(model, processor, prompt, cap_ids):
-    """log p(c_i | prompt, no video, c_<i) of the frozen LLM (used by the visual weighting of L_vCE)."""
-    tok = processor.tokenizer
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": [{"type": "text", "text": prompt}]}]
-    text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-    p_ids = tok(text, add_special_tokens=False, return_tensors="pt").input_ids.to(cap_ids.device)
-    P, L = p_ids.shape[1], cap_ids.shape[1]
-    hs = model.model(input_ids=torch.cat([p_ids, cap_ids], dim=1), return_dict=True).last_hidden_state
-    return F.log_softmax(model.lm_head(hs[0, P - 1: P - 1 + L]).float(), -1).gather(1, cap_ids[0].unsqueeze(1)).squeeze(1)
-
-
 # ----------------------------------------------------------------------------------------------------------------
 # Losses
 # ----------------------------------------------------------------------------------------------------------------
@@ -172,18 +160,10 @@ def step_losses(model, processor, policy, sample, args, device, train=True, rete
 
     logits = caption_logits(model, ctx, kept_idx, Z, cap_ids, cap_embeds)
     t_logp = None
-    if args.w_kd > 0 or args.vis_ce:
+    if args.w_kd > 0:
         with torch.no_grad():
             t_logp = F.log_softmax(caption_logits(model, ctx, all_idx, ctx["feat"], cap_ids, cap_embeds), dim=-1)
-    if args.vis_ce:   # L_vCE
-        with torch.no_grad():
-            lp_v = t_logp.gather(1, cap_ids[0].unsqueeze(1)).squeeze(1)
-            wv = (lp_v - text_only_logp(model, processor, prompt, cap_ids)).clamp(args.vis_lo, args.vis_hi)
-        ce_tok = F.cross_entropy(logits, cap_ids[0], reduction="none")
-        ce = (ce_tok * wv).sum() / wv.sum().clamp(min=1e-6)
-        out["ce_plain"], out["vis_w"] = float(ce_tok.mean()), float(wv.mean())
-    else:
-        ce = F.cross_entropy(logits, cap_ids[0])
+    ce = F.cross_entropy(logits, cap_ids[0])
     loss = args.w_ce * ce
     out["ce"] = float(ce)
     if args.w_dpp > 0:
@@ -239,9 +219,6 @@ def main():
     ap.add_argument("--warmup", type=int, default=100)
     ap.add_argument("--accum", type=int, default=2)
     ap.add_argument("--w_ce", type=float, default=1.0)
-    ap.add_argument("--vis_ce", type=int, default=1)
-    ap.add_argument("--vis_lo", type=float, default=0.0)
-    ap.add_argument("--vis_hi", type=float, default=5.0)
     ap.add_argument("--w_kd", type=float, default=3.5)
     ap.add_argument("--w_dpp", type=float, default=0.0)   # optional diversity hinge (model.dpp_hinge_loss); not used in the paper
     ap.add_argument("--seed", type=int, default=0)
@@ -258,11 +235,11 @@ def main():
     max_pixels = args.max_pixels_units * 28 * 28
     print(f"[train] args={vars(args)}", flush=True)
 
-    global encode, caption_logits, text_only_logp
+    global encode, caption_logits
     if args.backend == "llava":
         from hdsmap3d import llava_backend as lb
         model, processor = lb.load(None if args.model_path.startswith("Qwen/") else args.model_path, device)
-        encode, caption_logits, text_only_logp = lb.encode, lb.caption_logits, lb.text_only_logp
+        encode, caption_logits = lb.encode, lb.caption_logits
         model.gradient_checkpointing_enable()
         model.get_model().train()   # gradient checkpointing needs train mode; Qwen2 has no dropout
     else:

@@ -26,7 +26,7 @@ for m in ${METHODS//,/ }; do
   case $m in
     dense)    V="$V --variant dense=dense";;
     hdsmap3d) [ -f "$C" ] || { echo "checkpoint not found: $C"; exit 1; }
-              for r in $R5; do V="$V --variant hdsmap3d_r$(r3 $r)=ckpt:$C$(rscale $r)@$r$NL"; done;;
+              for r in $R5; do V="$V --variant hdsmap3d_r$(r3 $r)=ckpt:$C@$r$NL"; done;;
     uniform)  for r in $R5; do V="$V --variant uniform_r$(r3 $r)=uniform@$r$NL"; done;;
     # UniComp with the ViT keys and the SigLIP global vector of the original method (weights/siglip_head_so400m.pt)
     unicomp)  for r in $R5; do V="$V --variant unicomp_r$(r3 $r)=unicomp:full@$r$UNL"; done;;

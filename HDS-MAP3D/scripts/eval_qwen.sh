@@ -13,7 +13,7 @@ for m in ${METHODS//,/ }; do
   case $m in
     dense)    V="$V --variant dense=dense";;
     hdsmap3d) [ -f "$C" ] || { echo "checkpoint not found: $C"; exit 1; }
-              for r in $R5; do V="$V --variant hdsmap3d_r$(r3 $r)=ckpt:$C$(rscale $r)@$r"; done;;
+              for r in $R5; do V="$V --variant hdsmap3d_r$(r3 $r)=ckpt:$C@$r"; done;;
     holitom)  [ "$METHODS" = holitom ] || { echo "run holitom alone"; exit 1; }
               for r in $R5; do V="$V --variant holitom_r$(r3 $r)=holitom@$r"; done;;
     *)        for r in $R5; do V="$V --variant ${m}_r$(r3 $r)=$m@$r"; done;;

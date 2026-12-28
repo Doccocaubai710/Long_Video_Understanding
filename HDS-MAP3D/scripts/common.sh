@@ -19,8 +19,6 @@ export DECORD_EOF_RETRY_MAX=${DECORD_EOF_RETRY_MAX:-131072}             # same s
 export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}
 R5="0.02 0.05 0.10 0.25 0.40"
 r3() { printf "%03d" "$(python3 -c "print(round($1*100))")"; }
-# s(r) = 1 - r up to 10% and 0.25 (1 - r) at 25/40% (paper, Sec. 3.3)
-rscale() { case $(r3 $1) in 025|040) echo "#rscale=0.25";; esac; }
 
 # benchmark -> question file, video dir, LLaVA prompt style
 bench() {

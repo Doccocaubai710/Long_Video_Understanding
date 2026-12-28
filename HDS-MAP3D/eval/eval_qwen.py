@@ -6,7 +6,7 @@ Setting: 128 frames, max_pixels_units = 16384 (about 16K visual tokens), greedy 
 --variant NAME=SPEC (repeatable), SPEC is one of
   dense                      all tokens
   uniform@R                  uniform sampling
-  ckpt:PATH@R                HDS-MAP3D checkpoint; PATH#rscale=S damps Stage 2 (S = 0.25 at 25/40% in the paper)
+  ckpt:PATH@R                HDS-MAP3D checkpoint
   ckpts1:PATH@R              HDS-MAP3D checkpoint with Stage 2 switched off (Stage 1 only)
   rule:center|var|norm|medoid@R   one token per cuboid chosen by a fixed rule (Supplementary D)
   holitom@R | vidcom2@R | fastvid@R | dycoke@R | unicomp@R | vselector@R   baselines (see baselines/)

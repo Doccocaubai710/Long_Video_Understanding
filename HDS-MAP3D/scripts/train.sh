@@ -20,6 +20,6 @@ W_DPP=${W_DPP:-0}; [ "$W_DPP" != 0 ] && NAME=${NAME}_dpp
 $PY -m hdsmap3d.train $ARGS --out $CKPT/${NAME}_s$SEED.pt --seed $SEED $EXTRA --retention 0.10 \
   --retention_set 0.02,0.05,0.10,0.25,0.40 \
   --window 3 --s2_start 2000 --s1_lr_after 0.1 --num_steps 4000 --lr 1e-4 --warmup 100 --accum 2 \
-  --w_ce 1 --vis_ce 1 --vis_lo 0 --vis_hi 5 --w_kd 3.5 --w_dpp $W_DPP --max_caption_tokens 384 \
+  --w_ce 1 --w_kd 3.5 --w_dpp $W_DPP --max_caption_tokens 384 \
   --video_root $TRAIN_ROOT --video_list data/LLaVA-Video-178K-probe.files.txt \
   --val_extra_root $VALX_ROOT --val_extra_list data/LLaVA-Video-178K-x2.files.txt

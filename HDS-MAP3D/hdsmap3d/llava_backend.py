@@ -14,7 +14,6 @@ Interface (same as the Qwen2.5-VL functions in hdsmap3d/train.py):
   make_ctx(model, proc, feat, T, H, W, prompt)          -> ctx
   encode(model, proc, video_ele, prompt, device)        -> ctx
   caption_logits(model, ctx, kept_idx, kept_embeds, cap_ids, cap_embeds) -> [L, vocab]
-  text_only_logp(model, proc, prompt, cap_ids)          -> [L]
   generate(model, proc, ctx, kept_idx, kept_embeds, max_new_tokens)      -> str
 """
 import os
@@ -177,16 +176,6 @@ def caption_logits(model, ctx, kept_idx, kept_embeds, cap_ids, cap_embeds):
     fe = torch.cat([fe, cap_embeds.to(dt)], dim=1)
     hs = model.get_model()(inputs_embeds=fe, return_dict=True).last_hidden_state
     return model.lm_head(hs[0, P - 1: P - 1 + L]).float()
-
-
-def text_only_logp(model, proc, prompt, cap_ids):
-    """log p(c_i | prompt, no video, c_<i): same chat frame as caption_logits without the visual part."""
-    pre = _embed_text(model, proc, PREFIX)
-    suf = _embed_text(model, proc, "\n" + prompt + SUFFIX)
-    cap = model.get_model().embed_tokens(cap_ids).to(pre.dtype)
-    P, L = pre.shape[1] + suf.shape[1], cap_ids.shape[1]
-    hs = model.get_model()(inputs_embeds=torch.cat([pre, suf, cap], dim=1), return_dict=True).last_hidden_state
-    return F.log_softmax(model.lm_head(hs[0, P - 1: P - 1 + L]).float(), -1).gather(1, cap_ids[0].unsqueeze(1)).squeeze(1)
 
 
 LONG_SEQ = 16000   # longer inputs use the manual greedy loop below (64 frames ~ 11.6K tokens stay below)
